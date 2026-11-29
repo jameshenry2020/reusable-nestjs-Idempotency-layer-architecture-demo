@@ -1,9 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { Logger, ValidationPipe } from '@nestjs/common';
+import { json } from 'express';
 import { AppModule } from './app.module';
 
 async function bootstrap() {
     const app = await NestFactory.create(AppModule);
+
+    // Enforce body size limit to protect against oversized payloads and memory exhaustion
+    app.use(json({ limit: '100kb' }));
 
     app.useGlobalPipes(
         new ValidationPipe({
