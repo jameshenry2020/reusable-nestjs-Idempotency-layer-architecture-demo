@@ -1,9 +1,11 @@
-import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
 import { PaymentService } from './payment.service';
 import { CreatePaymentDTO } from './dto/create-payment.dto';
-import { Idempotent } from 'src/idempotency/decorators/idempotency.decorator';
+import { Idempotent, IdempotencyRecordId } from 'src/idempotency/decorators/idempotency.decorator';
+import { AuthGuard } from 'src/common/guards/auth.guard';
 
 @Controller('payments')
+@UseGuards(AuthGuard)
 export class PaymentController {
     constructor(private readonly paymentService: PaymentService) {}
 
@@ -18,7 +20,10 @@ export class PaymentController {
     @Post()
     @HttpCode(HttpStatus.CREATED)
     @Idempotent({ ttlSeconds: 86400 })
-    async createPayment(@Body() dto: CreatePaymentDTO) {
-        return this.paymentService.createPayment(dto);
+    async createPayment(
+        @Body() dto: CreatePaymentDTO,
+        @IdempotencyRecordId() idempotencyRecordId?: string,
+    ) {
+        return this.paymentService.createPayment(dto, idempotencyRecordId);
     }
 }
