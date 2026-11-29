@@ -40,8 +40,26 @@ model IdempotencyKey {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
+  payment        Payment?
+
   @@unique([scope, key])
   @@index([user_id])
   @@index([expiresAt])
   @@index([status])
+}
+
+model Payment {
+  id               String          @id @default(cuid())
+  amount           Int             // in minor units (e.g. kobo, cents)
+  currency         String
+  recipientId      String
+  description      String?
+  status           String          @default("completed")
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  idempotencyKeyId String?         @unique
+  idempotencyKey   IdempotencyKey? @relation(fields: [idempotencyKeyId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId])
 }

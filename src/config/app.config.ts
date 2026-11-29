@@ -4,12 +4,12 @@ import { IsNotEmpty, IsNumber, IsString, Min } from 'class-validator';
 @Configuration()
 export class RedisConfiguration {
 
-    @Value('REDIS_HOST', { default: 'localhost' })
+    @Value('REDIS_HOST', { parse: (val) => (val && val.trim() ? val.trim() : 'localhost'), default: 'localhost' })
     @IsString()
     @IsNotEmpty()
     redisHost: string;
 
-    @Value('REDIS_PORT', { parse: (val) => parseInt(val, 10), default: 6379 })
+    @Value('REDIS_PORT', { parse: (val) => (val && !isNaN(parseInt(val, 10)) ? parseInt(val, 10) : 6379), default: 6379 })
     @IsNumber()
     @Min(1)
     redisPort: number;
