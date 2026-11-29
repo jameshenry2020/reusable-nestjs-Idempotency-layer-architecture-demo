@@ -19,7 +19,7 @@ export interface IdempotentOptions {
 }
 
 export enum IdempotencyBeginStatus {
-    /** New idempotency record created — proceed with handler execution */
+    /** New idempotency record created or lease acquired — proceed with handler execution */
     NEW = 'NEW',
     /** Identical request already completed — replay cached response */
     COMPLETED = 'COMPLETED',
@@ -27,8 +27,6 @@ export enum IdempotencyBeginStatus {
     PROCESSING = 'PROCESSING',
     /** Same key reused with a different request payload */
     CONFLICT = 'CONFLICT',
-    /** Record existed but has expired — treated as new */
-    EXPIRED = 'EXPIRED',
 }
 
 export interface IdempotencyBeginResult {
@@ -36,6 +34,10 @@ export interface IdempotencyBeginResult {
 
     /** The DB record ID — needed to mark completion/failure */
     recordId?: string;
+
+    /** Distributed lock key and token — needed for lease heartbeat and safe release */
+    lockKey?: string;
+    lockToken?: string;
 
     /** Cached response data — present when status is COMPLETED */
     response?: {

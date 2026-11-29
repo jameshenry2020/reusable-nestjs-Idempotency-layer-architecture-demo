@@ -4,6 +4,7 @@ import { IdempotencyService } from './idempotency.service';
 
 /**
  * Scheduled cleanup service that periodically removes expired idempotency records.
+ * Uses IDEMPOTENCY_CLEANUP_CRON env var if set, defaulting to every 6 hours.
  * Prevents the idempotency table from growing unbounded.
  */
 @Injectable()
@@ -12,11 +13,9 @@ export class IdempotencyCleanupService {
 
     constructor(private readonly idempotencyService: IdempotencyService) {}
 
-    /**
-     * Runs every 6 hours by default.
-     * Override via IDEMPOTENCY_CLEANUP_CRON env var if needed.
-     */
-    @Cron('0 */6 * * *', { name: 'idempotency-cleanup' })
+    @Cron(process.env.IDEMPOTENCY_CLEANUP_CRON || '0 */6 * * *', {
+        name: 'idempotency-cleanup',
+    })
     async handleCleanup(): Promise<void> {
         this.logger.log('Starting idempotency records cleanup...');
 

@@ -1,11 +1,32 @@
 import { createHash } from 'crypto';
 
-const MAX_BODY_SIZE = 2000; // bytes
-const BODY_TRUNCATE_MARKER = '...[TRUNCATED]';
+/**
+ * Recursively sorts object keys so that field order never changes the hash.
+ * Arrays keep their order (order is meaningful in arrays).
+ */
+function canonicalize(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(canonicalize);
+    }
+
+    if (value !== null && typeof value === 'object') {
+        return Object.fromEntries(
+            Object.entries(value as Record<string, unknown>)
+                .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+                .map(([key, nested]) => [key, canonicalize(nested)]),
+        );
+    }
+
+    return value;
+}
 
 /**
  * Produces a deterministic SHA-256 hash of the request identity.
  * Used to detect when the same idempotency key is reused with a different payload.
+ *
+ * The FULL canonical body is hashed (no truncation): truncating would let two
+ * different large payloads collide and be wrongly replayed. Body size is limited
+ * at the HTTP layer instead.
  */
 export function hashRequest(input: {
     method: string;
@@ -13,31 +34,14 @@ export function hashRequest(input: {
     userId?: string;
     body: unknown;
 }): string {
-    const body = input.body ?? null;
+    const normalized = JSON.stringify(
+        canonicalize({
+            method: input.method,
+            path: input.path,
+            userId: input.userId ?? null,
+            body: input.body ?? null,
+        }),
+    );
 
-    let bodyForHash: unknown = body;
-
-    if (typeof body === 'string') {
-        if (body.length > MAX_BODY_SIZE) {
-            bodyForHash = body.slice(0, MAX_BODY_SIZE) + BODY_TRUNCATE_MARKER;
-        }
-    } else if (typeof body === 'object' && body !== null) {
-        const json = JSON.stringify(body);
-        if (json.length > MAX_BODY_SIZE) {
-            // Hash the raw truncated string directly — do NOT parse it back.
-            // Truncating JSON mid-way produces invalid JSON that would crash JSON.parse().
-            bodyForHash = json.slice(0, MAX_BODY_SIZE) + BODY_TRUNCATE_MARKER;
-        }
-    }
-
-    const normalized = JSON.stringify({
-        method: input.method,
-        path: input.path,
-        userId: input.userId ?? null,
-        body: bodyForHash,
-    });
-
-    return createHash('sha256')
-        .update(normalized)
-        .digest('hex');
+    return createHash('sha256').update(normalized).digest('hex');
 }

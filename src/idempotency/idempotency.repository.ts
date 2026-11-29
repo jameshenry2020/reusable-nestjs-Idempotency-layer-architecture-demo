@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from 'src/database/prisma.service';
 import { CreateIdempotencyKeyDTO, UpdateIdempotencyKeyDTO } from './dto/idempotency.dto';
 import { IdempotencyStatus } from 'generated/prisma/enums';
+import { Prisma } from 'generated/prisma/client';
 
 @Injectable()
 export class IdempotencyRepository {
@@ -59,6 +60,32 @@ export class IdempotencyRepository {
         });
     }
 
+    /**
+     * Completes the idempotency record inside an active database transaction.
+     * Ensures that business data (e.g., payments) and the idempotency state commit atomically.
+     */
+    async completeInTransaction(
+        tx: Prisma.TransactionClient,
+        id: string,
+        payload: UpdateIdempotencyKeyDTO,
+    ) {
+        return tx.idempotencyKey.update({
+            where: { id },
+            data: {
+                status: IdempotencyStatus.COMPLETED,
+                responseStatus: payload.responseStatus,
+                responseHeaders: payload.responseHeaders
+                    ? (payload.responseHeaders as any)
+                    : undefined,
+                responseBody: payload.responseBody as any,
+                resourceType: payload.resourceType,
+                resourceId: payload.resourceId,
+                completedAt: new Date(),
+                lockedAt: null,
+            },
+        });
+    }
+
     async markFailed(id: string) {
         return this.prisma.idempotencyKey.update({
             where: { id },
@@ -69,6 +96,52 @@ export class IdempotencyRepository {
         });
     }
 
+    /**
+     * Atomically moves a FAILED record back to PROCESSING.
+     * Returns true only for the single caller that wins the re-claim.
+     */
+    async reclaimFailed(id: string): Promise<boolean> {
+        const { count } = await this.prisma.idempotencyKey.updateMany({
+            where: { id, status: IdempotencyStatus.FAILED },
+            data: {
+                status: IdempotencyStatus.PROCESSING,
+                lockedAt: new Date(),
+            },
+        });
+
+        return count === 1;
+    }
+
+    /**
+     * Updates an existing record's status to PROCESSING and refreshes lockedAt.
+     * Used for takeover of stale or failed records when lock is acquired.
+     */
+    async markProcessing(id: string): Promise<void> {
+        await this.prisma.idempotencyKey.update({
+            where: { id },
+            data: {
+                status: IdempotencyStatus.PROCESSING,
+                lockedAt: new Date(),
+            },
+        });
+    }
+
+    /**
+     * Refreshes lockedAt timestamp for heartbeat when running in DB-fallback mode.
+     */
+    async touchLock(id: string): Promise<void> {
+        try {
+            await this.prisma.idempotencyKey.update({
+                where: { id },
+                data: {
+                    lockedAt: new Date(),
+                },
+            });
+        } catch (error) {
+            this.logger.warn(`Failed to touch lockedAt for record id=${id}`, (error as Error).message);
+        }
+    }
+
     async deleteById(id: string) {
         return this.prisma.idempotencyKey.delete({
             where: { id },
@@ -76,20 +149,21 @@ export class IdempotencyRepository {
     }
 
     /**
-     * Deletes expired idempotency records in batches.
-     * Returns the count of deleted records.
+     * Deletes expired idempotency records in efficient batches using raw SQL LIMIT.
+     * Prevents long table locks in PostgreSQL when cleaning up millions of records.
+     * Returns the count of deleted records in the batch.
      */
     async deleteExpired(batchSize = 500): Promise<number> {
-        const now = new Date();
-        const { count } = await this.prisma.idempotencyKey.deleteMany({
-            where: {
-                expiresAt: { lt: now },
-            },
-            // Prisma deleteMany doesn't support `take`, but the expiresAt index
-            // keeps this efficient. For very large tables, consider raw SQL with LIMIT.
-        });
+        const count = await this.prisma.$executeRaw`
+            DELETE FROM "IdempotencyKey"
+            WHERE id IN (
+                SELECT id FROM "IdempotencyKey"
+                WHERE "expiresAt" < NOW()
+                LIMIT ${batchSize}
+            );
+        `;
 
-        this.logger.log(`Cleaned up ${count} expired idempotency records`);
+        this.logger.log(`Cleaned up ${count} expired idempotency records in batch of ${batchSize}`);
         return count;
     }
 }
