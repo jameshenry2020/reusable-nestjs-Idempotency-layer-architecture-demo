@@ -219,5 +219,5 @@ pnpm run format     # Prettier format
 
 ## Companion Engineering Articles
 
-* **[Part 1: Architecture, Race Conditions, and Distributed Systems Traps](./docs/idempotency-blog-post-part-1.md)**
-* **[Part 2: Step-by-Step Implementation Guide](./docs/idempotency-blog-post-part-2-v2.md)**
+* **[Part 1: Architecture, Race Conditions, and Distributed Systems Traps](https://henrydev.online/blog/how-to-build-idempotency-that-survives-races-crashes-and-bad-networks)**
+* **[Part 2: Step-by-Step Implementation Guide](https://henrydev.online/blog/building-a-production-ready-idempotency-layer-in-nestjs-postgresql)**
